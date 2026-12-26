@@ -74,19 +74,19 @@ Windows may show a blue "Windows protected your PC" window, because the program 
 
 ### Add offline languages
 
-<img src="docs/images/offline.png" alt="The list of offline languages in Settings, each with a Download button" width="400" align="right">
-
 1. Open Lingoverto and press the settings button.
 2. Go to **Offline languages**.
 3. Press **Download** next to each language you want.
 
 That's all. The language works without internet as soon as it says **Works offline**.
 
+<p align="center">
+  <img src="docs/images/offline.png" alt="The list of offline languages in Settings, each with a Download button" width="420">
+</p>
+
 **Recommended:** *Arabic, English, French*, plus the language you read or study most.
 
 Prefer to do it yourself, or installing on a computer without internet? Every pack is also a [zip file you can download](https://github.com/xScropy/lingoverto/releases/tag/offline-1) and drop on the window. The [offline guide](docs/OFFLINE.md) lists all packs with their sizes and explains each way.
-
-<br clear="right">
 
 ## How to use it
 
