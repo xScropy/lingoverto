@@ -1,0 +1,13 @@
+[package]
+name = "dictbuild"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+norm = { path = "../norm" }
+flate2 = "1.1.11"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

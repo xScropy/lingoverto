@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lingoverto</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-swap" viewBox="0 0 20 20"><path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 20 20"><path d="M11 3H5.5v14h9V6.5zM11 3v3.5h3.5M8 10.5h4M8 13.5h4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 20 20"><path d="M7.5 3h5l-.7 5 2.7 3h-9l2.7-3zM10 11v6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h8m4 0h2M3 14h2m4 0h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3.5 8v4H6l4 3.5v-11L6 8zM13 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9" height="9" rx="1.5"/><path d="M13 7V4H4v9h3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></symbol>
+</svg>
+
+<header id="bar">
+  <select id="from" aria-label="Translate from"></select>
+  <button id="swap" class="icon" title="Swap languages" aria-label="Swap languages"><svg><use href="#i-swap"/></svg></button>
+  <select id="to" aria-label="Translate to"></select>
+  <span class="grow"></span>
+  <button id="file" class="icon" title="Translate a PDF or Word file" aria-label="Translate a file"><svg><use href="#i-file"/></svg></button>
+  <button id="pin" class="icon" title="Keep open" aria-label="Keep open" aria-pressed="false"><svg><use href="#i-pin"/></svg></button>
+  <button id="gear" class="icon" title="Settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
+  <button id="close" class="icon" title="Close (Esc)" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+</header>
+
+<main id="card">
+  <div id="card-inner">
+    <div id="source">
+      <textarea id="text" dir="auto" rows="1" spellcheck="false" placeholder="Type a word or sentence, or drop a PDF or Word file"></textarea>
+      <button id="say-source" class="icon" title="Listen" aria-label="Listen to the original" hidden><svg><use href="#i-sound"/></svg></button>
+    </div>
+    <div id="accents" hidden></div>
+    <section id="answer" aria-live="polite" hidden>
+      <p id="result" dir="auto"></p>
+      <div id="result-tools">
+        <span id="origin"></span>
+        <span class="grow"></span>
+        <button id="say-result" class="icon" title="Listen" aria-label="Listen to the translation"><svg><use href="#i-sound"/></svg></button>
+        <button id="copy" class="icon" title="Copy translation" aria-label="Copy translation"><svg><use href="#i-copy"/></svg></button>
+      </div>
+    </section>
+    <section id="check" hidden></section>
+    <p id="note" role="status" hidden></p>
+    <section id="dictionary"></section>
+    <nav id="links" aria-label="Online dictionaries" hidden></nav>
+  </div>
+</main>
+
+<main id="document" hidden>
+  <div id="doc-bar">
+    <div id="doc-title"><strong id="doc-name"></strong><span id="doc-status" role="status"></span></div>
+    <label id="doc-online-label" hidden><input type="checkbox" id="doc-online"> Use online service</label>
+    <button id="doc-open" class="solid" hidden>Open in Word</button>
+    <button id="doc-show" hidden>Show in folder</button>
+    <button id="doc-cancel">Cancel</button>
+  </div>
+  <progress id="doc-progress" value="0" max="1"></progress>
+  <div id="doc-rows"></div>
+</main>
+
+<section id="panel" hidden>
+  <div id="welcome" class="sheet" hidden>
+    <h1>Select text, then press <kbd>Ctrl</kbd> + <kbd>C</kbd> <kbd>C</kbd></h1>
+    <p>Hold Ctrl and press C twice in any program. The translation opens beside your mouse.</p>
+    <label class="row">Translate into <select id="w-first" class="languages"></select></label>
+    <label class="row">Texts already in that language, into <select id="w-second" class="languages"></select></label>
+    <label class="switch"><input type="checkbox" id="w-online" checked><span><b>Use online translation</b>
+      <small>Needed for every language except Arabic, English and French, which also work offline. Sends the text you look up to MyMemory, Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker. All free. Leave this off to keep your text on this computer.</small></span></label>
+    <label class="switch"><input type="checkbox" id="w-auto"><span><b>Start with Windows</b>
+      <small>Waits in the tray, so the shortcut is always ready.</small></span></label>
+    <button id="w-done" class="solid">Start translating</button>
+  </div>
+  <div id="settings" class="sheet" hidden>
+    <h2>Languages</h2>
+    <label class="row">Translate into <select id="s-first" class="languages"></select></label>
+    <label class="row">Texts already in that language, into <select id="s-second" class="languages"></select></label>
+
+    <label class="row">English pronunciation <select id="s-english"><option value="us">American</option><option value="uk">British</option></select></label>
+
+    <h2>Appearance</h2>
+    <label class="row">Theme <select id="s-theme">
+      <option value="auto">Same as Windows</option><option value="light">Light</option><option value="sepia">Sepia</option>
+      <option value="dark">Dark</option><option value="black">Black</option></select></label>
+    <div class="row" role="radiogroup" aria-label="Color">Color <span id="s-accent"></span></div>
+    <label class="row">Text size <select id="s-size">
+      <option value="90">Small</option><option value="100">Normal</option><option value="115">Large</option><option value="130">Very large</option></select></label>
+    <label class="row">Window width <select id="s-width">
+      <option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option></select></label>
+    <label class="row">Arabic font <select id="s-font">
+      <option value="system">Segoe UI</option><option value="majalla">Sakkal Majalla</option><option value="typesetting">Arabic Typesetting</option>
+      <option value="dubai">Dubai</option><option value="tahoma">Tahoma</option></select></label>
+    <p id="s-sample"><bdi lang="ar">اللغة جسر بين الناس</bdi></p>
+
+    <h2>Online</h2>
+    <label class="switch"><input type="checkbox" id="s-online"><span><b>Use online translation</b>
+      <small>Checks offline answers and translates the online-only languages. Sends the text you look up to MyMemory (or DeepL), Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker.</small></span></label>
+    <form id="s-deepl">
+      <label for="s-key"><b>DeepL key, optional</b> <small id="s-key-state"></small></label>
+      <div class="row"><input id="s-key" type="password" autocomplete="off" placeholder="Paste a free DeepL API key"><button>Save key</button></div>
+      <small>Gives better online translations and a higher limit: 500,000 characters a month on DeepL's free plan. MyMemory allows about 5,000 a day. The key is stored encrypted on this computer.</small>
+    </form>
+
+    <h2>Offline files</h2>
+    <p id="s-offline"></p>
+
+    <h2>General</h2>
+    <label class="switch"><input type="checkbox" id="s-auto"><span><b>Start with Windows</b></span></label>
+    <p class="credits"><small><span id="s-about"></span><button type="button" id="s-project" class="more">Project page on GitHub</button></small></p>
+    <p class="credits"><small>Dictionaries: Wiktionary, WikDict, FreeDict. Sentence models: Mozilla. See CREDITS.txt.</small></p>
+    <button id="s-done" class="solid">Done</button>
+  </div>
+</section>
+
+<div id="drop" hidden><p>Drop a PDF or Word file to translate it</p></div>
+<script src="/mt.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
