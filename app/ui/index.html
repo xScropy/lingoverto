@@ -71,9 +71,11 @@
     <label class="row">Translate into <select id="w-first" class="languages"></select></label>
     <label class="row">Texts already in that language, into <select id="w-second" class="languages"></select></label>
     <label class="switch"><input type="checkbox" id="w-online" checked><span><b>Use online translation</b>
-      <small>Needed for every language except Arabic, English and French, which also work offline. Sends the text you look up to MyMemory, Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker. All free. Leave this off to keep your text on this computer.</small></span></label>
+      <small>Works at once in 18 languages. Sends the text you look up to MyMemory, Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker. All free. Leave this off to keep your text on this computer.</small></span></label>
     <label class="switch"><input type="checkbox" id="w-auto"><span><b>Start with Windows</b>
       <small>Waits in the tray, so the shortcut is always ready.</small></span></label>
+    <label class="switch" id="w-offline-row"><input type="checkbox" id="w-offline"><span><b>Download Arabic, English and French for offline use</b>
+      <small>221 MB. You can add, change or remove offline languages later in Settings.</small></span></label>
     <button id="w-done" class="solid">Start translating</button>
   </div>
   <div id="settings" class="sheet" hidden>
@@ -99,15 +101,18 @@
 
     <h2>Online</h2>
     <label class="switch"><input type="checkbox" id="s-online"><span><b>Use online translation</b>
-      <small>Checks offline answers and translates the online-only languages. Sends the text you look up to MyMemory (or DeepL), Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker.</small></span></label>
+      <small>Checks offline answers, and translates languages you have not downloaded. Sends the text you look up to MyMemory (or DeepL), Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker.</small></span></label>
     <form id="s-deepl">
       <label for="s-key"><b>DeepL key, optional</b> <small id="s-key-state"></small></label>
       <div class="row"><input id="s-key" type="password" autocomplete="off" placeholder="Paste a free DeepL API key"><button>Save key</button></div>
       <small>Gives better online translations and a higher limit: 500,000 characters a month on DeepL's free plan. MyMemory allows about 5,000 a day. The key is stored encrypted on this computer.</small>
     </form>
 
-    <h2>Offline files</h2>
-    <p id="s-offline"></p>
+    <h2 id="offline">Offline languages</h2>
+    <p><small>Download the languages you want to use without internet. Each contains a dictionary and a translator for whole sentences. Every pack works with English by itself. To combine it with Arabic or French, add the first pack too.</small></p>
+    <p id="pack-note" role="status" hidden></p>
+    <ul id="packs"></ul>
+    <p><small>Already have a pack as a zip file? Drop it on this window, or <button type="button" id="pack-file" class="more">choose the file</button>.</small></p>
 
     <h2>General</h2>
     <label class="switch"><input type="checkbox" id="s-auto"><span><b>Start with Windows</b></span></label>

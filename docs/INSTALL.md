@@ -3,7 +3,7 @@
 - [Which file do I need?](#which-file-do-i-need)
 - [Install](#install)
 - [Open the app](#open-the-app)
-- [Add the offline dictionary](#add-the-offline-dictionary)
+- [Add offline languages](#add-offline-languages)
 - [First translation](#first-translation)
 - [Add a DeepL key](#add-a-deepl-key-optional)
 - [Update or remove](#update-or-remove)
@@ -15,19 +15,18 @@ All files are on the [latest release](https://github.com/xScropy/lingoverto/rele
 
 | File | Choose it if |
 |---|---|
-| `Lingoverto-…-full.zip` | You want everything. **Recommended.** |
-| `Lingoverto-…-program-only.zip` | You want a small download and only online translation |
-| `Lingoverto-…-offline-pack.zip` | You already have the program and want to add the offline files |
+| `Lingoverto.exe` | You want the small program. It works online at once, and you can download offline languages inside it. **Recommended.** |
+| `Lingoverto-…-full.zip` | You want Arabic, English and French offline from the start |
 
 You need Windows 10 or 11, 64-bit. Windows 11 already includes WebView2, which draws the window. If Windows 10 reports that it is missing, install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Install
 
-1. Download the zip file.
-2. Right-click it, choose **Extract All**, and pick a place you will keep, such as `Documents`. Don't start the program from inside the zip file.
-3. Open the new `Lingoverto` folder.
+**`Lingoverto.exe`:** make a folder you will keep, such as `Documents\Lingoverto`, and move the file into it. The program keeps its settings and offline languages in the same folder.
 
-There is no installer, and administrator rights aren't needed.
+**`Lingoverto-…-full.zip`:** right-click it, choose **Extract All**, and pick a place you will keep. Don't start the program from inside the zip file.
+
+There is no installer, and administrator rights aren't needed. Don't put the program in `Program Files`: Windows doesn't let it save anything there.
 
 ## Open the app
 
@@ -35,14 +34,11 @@ Double-click `Lingoverto.exe`. If Windows shows "Windows protected your PC", cho
 
 The first time, choose your languages, whether to use online translation, and whether to start with Windows. After that the program waits in the tray, near the clock. Click its icon to open the window. If you don't see the icon, press the small arrow **^** beside the clock.
 
-## Add the offline dictionary
+## Add offline languages
 
-The full download already contains it. For the program-only download:
+Open **Settings → Offline languages** and press **Download** next to each language you want. It works without internet as soon as it says **Works offline**.
 
-1. Quit Lingoverto: right-click the tray icon and choose **Quit**.
-2. Download `Lingoverto-…-offline-pack.zip`.
-3. Extract it to the same place as the program. Both zip files contain a folder named `Lingoverto`, so Windows merges them. If you extracted it somewhere else, move `dict.db` and the `models` folder next to `Lingoverto.exe` yourself.
-4. Start Lingoverto again and open **Settings**. Under **Offline files** you should read "Dictionary installed. Sentence models installed."
+The [offline guide](OFFLINE.md) lists all packs with their sizes, recommends which ones to choose, and shows how to add them from a file or by hand.
 
 ## First translation
 
@@ -62,7 +58,7 @@ The key is encrypted with your Windows account and stays on your computer.
 
 ## Update or remove
 
-**Update:** quit Lingoverto, then extract the new program over the old folder. Your settings are kept in the `userdata` folder.
+**Update:** quit Lingoverto, then replace the old `Lingoverto.exe` with the new one. Your settings and offline languages stay as they are.
 
 **Remove:** turn off **Start with Windows** in Settings, quit Lingoverto, and delete its folder.
 
@@ -72,7 +68,8 @@ The key is encrypted with your Windows account and stays on your computer.
 |---|---|
 | Nothing happens after Ctrl+C+C | Check that the tray icon is there. Press C twice within half a second while holding Ctrl. Programs running as administrator block the shortcut. |
 | "No text was copied" | The program you are in didn't copy anything. Select the text again. Pictures and some protected PDFs can't be copied. |
-| "… is translated online, and online translation is off" | That language has no offline files. Press **Turn on**. |
+| "To translate this without internet, download …" | Press **Offline languages** and download them, or press **Use online**. |
+| A language download stops | Press **Download** again. It continues where it stopped. |
 | "Free daily limit is used up" | Wait until tomorrow, or add a DeepL key. |
 | The wrong language was detected | Single words can belong to several languages. Choose the language at the top left. |
 | No sound for a language | Turn on online translation, or add a voice in Windows: **Settings → Time & language → Speech**. |

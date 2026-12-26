@@ -36,7 +36,7 @@ const MT = (() => {
 
   async function file(path) {
     const r = await fetch('/models/' + path);
-    if (!r.ok) throw new Error('The offline sentence model is missing. Keep the models folder beside the program.');
+    if (!r.ok) throw new Error('The offline files are incomplete. Remove the language in Settings and download it again.');
     return r.arrayBuffer();
   }
 
@@ -45,12 +45,13 @@ const MT = (() => {
     if (!models.has(pair)) {
       models.set(pair, (async () => {
         await models.get('engine');
-        const [model, shortlist, vocab] = await Promise.all([
+        const [model, shortlist, ...vocabs] = await Promise.all([
           file(`${pair}/model.${pair}.intgemm.alphas.bin`),
           file(`${pair}/lex.50.50.${pair}.s2t.bin`),
-          file(`${pair}/vocab.${pair}.spm`),
+          // Some languages have one vocabulary for each side.
+          ...(['zh', 'ja', 'ko'].includes(to) ? ['srcvocab', 'trgvocab'] : ['vocab']).map(v => file(`${pair}/${v}.${pair}.spm`)),
         ]);
-        await call('loadTranslationModel', { from, to }, { model, shortlist, vocabs: [vocab] });
+        await call('loadTranslationModel', { from, to }, { model, shortlist, vocabs });
       })());
     }
     return models.get(pair);
@@ -88,5 +89,8 @@ const MT = (() => {
     }
   }
 
-  return { translate };
+  // Installed files have changed: load them anew next time.
+  const forget = () => { if (!running) stop('files changed'); };
+
+  return { translate, forget };
 })();

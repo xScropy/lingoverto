@@ -3,9 +3,10 @@ LINGOVERTO: CREDITS AND LICENCES
 The program itself is under the MIT licence (see LICENSE).
 The offline files come from other projects and keep their own licences.
 
-DICTIONARY (dict.db): GNU General Public License 3.0 or later, see LICENSE-DICTIONARY.txt
-  A merged and reformatted extract of the sources below. Every translation in
-  the file records which source it came from. It is built by the program in the
+DICTIONARIES (dict.db and the packs folder): GNU General Public License 3.0 or
+later, see LICENSE-DICTIONARY.txt
+  Merged and reformatted extracts of the sources below. Every translation in the
+  files records which source it came from. FreeDict is used in dict.db only. They are built by the program in the
   "dictbuild" folder of https://github.com/xScropy/lingoverto
     Wiktionary, by its contributors, through kaikki.org   CC BY-SA 4.0 and GFDL
         https://en.wiktionary.org   https://kaikki.org
@@ -15,7 +16,7 @@ DICTIONARY (dict.db): GNU General Public License 3.0 or later, see LICENSE-DICTI
         https://freedict.org
 
 SENTENCE MODELS (models folder) AND ENGINE: Mozilla Public License 2.0
-    Firefox translation models en-ar, ar-en, en-fr, fr-en
+    Firefox translation models between English and the 17 other languages
         https://github.com/mozilla/translations
     Bergamot Translator 0.4.9 (slightly changed, see app/ui/mt)
         https://github.com/browsermt/bergamot-translator

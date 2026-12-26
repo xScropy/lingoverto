@@ -13,7 +13,7 @@ const fn lang(code: &'static str, name: &'static str, mymemory: &'static str, de
     Lang { code, name, mymemory, deepl }
 }
 
-/// The first three also work offline; the others need an online service.
+/// Every language works online, and offline once its pack is installed.
 pub const LANGS: &[Lang] = &[
     lang("ar", "Arabic", "ar", "AR"),
     lang("en", "English", "en", "EN-US"),
@@ -39,7 +39,8 @@ pub fn find(code: &str) -> Option<&'static Lang> {
     LANGS.iter().find(|l| l.code == code)
 }
 
-pub fn offline(code: &str) -> bool {
+/// The three languages that share one dictionary and one pack.
+pub fn base(code: &str) -> bool {
     matches!(code, "ar" | "en" | "fr")
 }
 
@@ -96,6 +97,9 @@ pub fn detect(text: &str, known: impl Fn(&str, &str) -> bool) -> &'static str {
         }
         if own_letters && fr && !en {
             return "fr";
+        }
+        if let Some((l, ..)) = LATIN.iter().find(|(l, ..)| !base(l) && best.1 == 0 && known(l, text)) {
+            return l;
         }
     }
     LANGS.iter().find(|l| l.code == best.0).map_or("en", |l| l.code)

@@ -1,10 +1,11 @@
 //! Offline dictionary lookup over `dict.db`.
+use crate::lang;
 use norm::key;
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 type Res<T> = rusqlite::Result<T>;
 
@@ -51,7 +52,10 @@ pub struct Def {
     pub example_tr: String,
 }
 
-pub struct Dict(Mutex<Connection>);
+/// The installed dictionaries: "base" for Arabic, English and French, and one
+/// for each other language, holding its pairs with those three.
+#[derive(Default)]
+pub struct Dict(HashMap<String, Mutex<Connection>>);
 
 /// Name and trust weight of each source id written by `dictbuild`.
 fn source(id: i64) -> (&'static str, f32) {
@@ -65,59 +69,127 @@ fn source(id: i64) -> (&'static str, f32) {
 }
 
 impl Dict {
-    pub fn open(path: &Path) -> Res<Self> {
+    pub fn add(&mut self, code: &str, path: &Path) -> Res<()> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         db.query_row("SELECT count(*) FROM (SELECT 1 FROM tr LIMIT 1)", [], |_| Ok(()))?;
-        Ok(Self(Mutex::new(db)))
+        self.0.insert(code.into(), Mutex::new(db));
+        Ok(())
+    }
+
+    pub fn installed(&self) -> Vec<&str> {
+        self.0.keys().map(String::as_str).collect()
+    }
+
+    fn open(&self, code: &str) -> Option<MutexGuard<'_, Connection>> {
+        self.0.get(code).map(|db| db.lock().unwrap())
+    }
+
+    /// The dictionary that describes the words of a language.
+    fn home(lang: &str) -> &str {
+        if lang::base(lang) { "base" } else { lang }
+    }
+
+    /// The dictionary that translates between two languages directly.
+    fn pair<'a>(from: &'a str, to: &'a str) -> Option<&'a str> {
+        match (lang::base(from), lang::base(to)) {
+            (true, true) => Some("base"),
+            (false, true) => Some(from),
+            (true, false) => Some(to),
+            _ => None,
+        }
     }
 
     pub fn knows(&self, lang: &str, word: &str) -> bool {
         let k = key(word);
-        self.0
-            .lock()
-            .unwrap()
+        let Some(db) = self.open(Self::home(lang)) else { return false };
+        let known = db
             .prepare_cached(
                 "SELECT EXISTS(SELECT 1 FROM entries WHERE lang=?1 AND key=?2 AND pos<>'name') OR EXISTS(SELECT 1 FROM forms WHERE lang=?1 AND key=?2)",
             )
-            .and_then(|mut q| q.query_row(params![lang, k], |r| r.get(0)))
-            .unwrap_or(false)
+            .and_then(|mut q| q.query_row(params![lang, k], |r| r.get(0)));
+        known.unwrap_or(false)
     }
 
     pub fn lookup(&self, text: &str, from: &str, to: &str) -> Res<Lookup> {
-        let db = self.0.lock().unwrap();
         let text = text.trim().trim_matches(|c: char| !c.is_alphanumeric() && !norm::is_arabic(c));
         let k = key(text);
-        let mut out = Lookup::default();
         if k.is_empty() || k.chars().count() > 80 {
-            return Ok(out);
+            return Ok(Lookup::default());
         }
-        for variant in variants(&k, from) {
+        let mut out = self.direct(text, &k, from, to)?;
+        if out.sections.iter().all(|s| s.groups.is_empty()) && from != "en" && to != "en" {
+            if let Some(s) = self.through_english(text, &k, from, to)? {
+                out.sections = vec![s];
+            }
+        }
+        // A known word that merely has no translation here is not a typing mistake.
+        if out.sections.is_empty() && !self.knows(from, text) {
+            if let Some(db) = self.open(Self::home(from)) {
+                out.suggestions = suggest(&db, &k, from)?;
+            }
+        }
+        Ok(out)
+    }
+
+    fn direct(&self, text: &str, k: &str, from: &str, to: &str) -> Res<Lookup> {
+        let mut out = Lookup::default();
+        let (home, pair) = (Self::home(from), Self::pair(from, to));
+        let Some(pair) = pair.filter(|p| self.0.contains_key(*p)) else { return Ok(out) };
+        // "base" is always opened first, so that two lookups cannot wait for each other.
+        let base = self.open("base").filter(|_| home == "base" || pair == "base");
+        let pack = [home, pair].into_iter().find(|c| *c != "base").and_then(|c| self.open(c));
+        let get = |code: &str| if code == "base" { base.as_deref() } else { pack.as_deref() };
+        let (words, Some(db)) = (get(home), get(pair)) else { return Ok(out) };
+        for variant in variants(k, from) {
             let mut keys = vec![variant.clone()];
-            let mut q = db.prepare_cached("SELECT lemma FROM forms WHERE lang=? AND key=? LIMIT 12")?;
-            for lemma in q.query_map(params![from, variant], |r| r.get::<_, String>(0))? {
-                let l = key(&lemma?);
-                if !keys.contains(&l) {
-                    keys.push(l);
+            if let Some(words) = words {
+                let mut q = words.prepare_cached("SELECT lemma FROM forms WHERE lang=? AND key=? LIMIT 12")?;
+                for lemma in q.query_map(params![from, variant], |r| r.get::<_, String>(0))? {
+                    let l = key(&lemma?);
+                    if !keys.contains(&l) {
+                        keys.push(l);
+                    }
                 }
             }
             let exact = keys[0].clone();
             for k in keys {
-                if let Some(s) = section(&db, &k, text, from, to)? {
+                if let Some(s) = section(db, words, &k, text, from, to)? {
                     out.sections.push(s);
                 }
             }
             if !out.sections.is_empty() {
-                // The word itself stays first; other base forms follow by how much is known about them.
-                let skip = usize::from(key(&out.sections[0].word) == exact);
-                out.sections[skip..].sort_by_key(|s| std::cmp::Reverse(s.groups.iter().map(|g| g.items.len()).sum::<usize>()));
+                // The word itself stays first, unless only rare words lead back to it, as
+                // for "children"; the others follow by how much is known about them.
+                let solid = |s: &Section| s.groups.iter().flat_map(|g| &g.items).any(|i| i.sources.iter().any(|n| *n != source(2).0));
+                let skip = usize::from(key(&out.sections[0].word) == exact && solid(&out.sections[0]));
+                out.sections[skip..].sort_by_key(|s| std::cmp::Reverse((solid(s), s.groups.iter().map(|g| g.items.len()).sum::<usize>())));
                 out.sections.truncate(4);
                 break;
             }
         }
-        if out.sections.is_empty() {
-            out.suggestions = suggest(&db, &k, from)?;
-        }
         Ok(out)
+    }
+
+    /// For pairs without a dictionary of their own: the main English meanings, translated on.
+    fn through_english(&self, text: &str, k: &str, from: &str, to: &str) -> Res<Option<Section>> {
+        let Some(mut first) = self.direct(text, k, from, "en")?.sections.into_iter().find(|s| !s.groups.is_empty()) else { return Ok(None) };
+        let mut english: Vec<Item> = first.groups.drain(..).flat_map(|g| g.items).collect();
+        english.sort_by(|a, b| b.score.total_cmp(&a.score));
+        for (n, e) in english.iter().take(2).enumerate() {
+            let found = self.direct(&e.text, &key(&e.text), "en", to)?;
+            let Some(group) = found.sections.into_iter().next().and_then(|s| s.groups.into_iter().next()) else { continue };
+            let items = group.items.into_iter().take(5).map(|i| Item {
+                sense: e.text.clone(),
+                sources: vec!["Wiktionary (via English)"],
+                score: i.score / (1.0 + n as f32),
+                ..i
+            });
+            match first.groups.first_mut() {
+                Some(g) => g.items.extend(items),
+                None => first.groups.push(Group { pos: group.pos, items: items.collect() }),
+            }
+        }
+        Ok((!first.groups.is_empty()).then_some(first))
     }
 }
 
@@ -158,16 +230,28 @@ fn variants(k: &str, lang: &str) -> Vec<String> {
             }
         }
         _ => {
-            for a in ["to ", "the ", "a ", "an "] {
+            let articles: &[&str] = match lang {
+                "en" => &["to ", "the ", "a ", "an "],
+                "es" => &["el ", "la ", "los ", "las ", "un ", "una "],
+                "de" => &["der ", "die ", "das ", "ein ", "eine "],
+                "it" => &["il ", "lo ", "la ", "i ", "gli ", "le ", "un ", "una ", "l'", "un'", "dell'", "nell'", "all'"],
+                "pt" => &["o ", "a ", "os ", "as ", "um ", "uma "],
+                "nl" => &["de ", "het ", "een "],
+                _ => &[],
+            };
+            for a in articles {
                 k.strip_prefix(a).map(&mut add);
             }
-            k.strip_suffix("'s").map(&mut add);
+            if lang == "en" {
+                k.strip_suffix("'s").map(&mut add);
+            }
         }
     }
     v
 }
 
-fn section(db: &Connection, k: &str, typed: &str, from: &str, to: &str) -> Res<Option<Section>> {
+/// `db` holds the translations, `words` the entries of the source language.
+fn section(db: &Connection, words: Option<&Connection>, k: &str, typed: &str, from: &str, to: &str) -> Res<Option<Section>> {
     let mut s = Section::default();
     let mut items: Vec<Item> = Vec::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -194,41 +278,42 @@ fn section(db: &Connection, k: &str, typed: &str, from: &str, to: &str) -> Res<O
     };
 
     // Several spellings can share a key (résumé / resume); prefer the one typed.
-    let mut q = db.prepare_cached(
-        "SELECT word, head, pos, ipa, roman, audio, defs FROM entries WHERE lang=? AND key=? ORDER BY word<>?, id LIMIT 12",
-    )?;
-    let mut rows = q.query(params![from, k, typed])?;
-    while let Some(r) = rows.next()? {
-        let (word, head, pos, defs): (String, String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(6)?);
-        let fill = |slot: &mut String, v: String| {
-            if slot.is_empty() {
-                *slot = v;
-            }
-        };
-        fill(&mut s.word, word);
-        fill(&mut s.head, head);
-        fill(&mut s.ipa, r.get(3)?);
-        fill(&mut s.roman, r.get(4)?);
-        fill(&mut s.audio, r.get(5)?);
-        let mut glosses = 0; // earlier meanings of the same entry matter more
-        for line in defs.lines() {
-            let mut p = line.splitn(3, '\t').map(str::to_string);
-            let mut next = || p.next().unwrap_or_default();
-            let d = Def { pos: pos.clone(), gloss: next(), example: next(), example_tr: next() };
-            // Wiktionary explains Arabic and French words in English, so its
-            // definitions are themselves English translations.
-            if to == "en" && from != "en" {
-                for w in norm::gloss_words(&d.gloss) {
-                    merge(w, String::new(), String::new(), pos.clone(), "Wiktionary", 3.0 / (1.0 + 0.1 * glosses as f32));
-                    glosses += 1;
+    if let Some(words) = words {
+        let mut q = words.prepare_cached(
+            "SELECT word, head, pos, ipa, roman, audio, defs FROM entries WHERE lang=? AND key=? ORDER BY word<>?, id LIMIT 12",
+        )?;
+        let mut rows = q.query(params![from, k, typed])?;
+        while let Some(r) = rows.next()? {
+            let (word, head, pos, defs): (String, String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(6)?);
+            let fill = |slot: &mut String, v: String| {
+                if slot.is_empty() {
+                    *slot = v;
+                }
+            };
+            fill(&mut s.word, word);
+            fill(&mut s.head, head);
+            fill(&mut s.ipa, r.get(3)?);
+            fill(&mut s.roman, r.get(4)?);
+            fill(&mut s.audio, r.get(5)?);
+            let mut glosses = 0; // earlier meanings of the same entry matter more
+            for line in defs.lines() {
+                let mut p = line.splitn(3, '\t').map(str::to_string);
+                let mut next = || p.next().unwrap_or_default();
+                let d = Def { pos: pos.clone(), gloss: next(), example: next(), example_tr: next() };
+                // Wiktionary explains Arabic and French words in English, so its
+                // definitions are themselves English translations.
+                if to == "en" && from != "en" {
+                    for w in norm::gloss_words(&d.gloss) {
+                        merge(w, String::new(), String::new(), pos.clone(), "Wiktionary", 3.0 / (1.0 + 0.1 * glosses as f32));
+                        glosses += 1;
+                    }
+                }
+                if s.defs.len() < 24 {
+                    s.defs.push(d);
                 }
             }
-            if s.defs.len() < 24 {
-                s.defs.push(d);
-            }
         }
-    }
-    drop(rows);
+        }
 
     let mut q = db.prepare_cached(
         "SELECT word, pos, sense, text, roman, src FROM tr WHERE lang=? AND key=? AND dst=? ORDER BY word<>?, rowid LIMIT 200",
@@ -340,22 +425,17 @@ mod tests {
         assert_eq!(d("kitten", "sitting"), 3);
     }
 
-    /// Runs against the real database when it has been built.
-    #[test]
-    fn finds_common_words() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/dict.db");
-        if !path.exists() {
-            eprintln!("SKIPPED: {} is not built", path.display());
-            return;
-        }
-        let d = Dict::open(&path).unwrap();
-        let cases = include_str!("../tests/words.tsv");
+    /// The words of a list whose expected translation is not visible at a glance.
+    fn missing(d: &Dict, list: &str) -> Vec<String> {
         let mut missing = Vec::new();
-        for line in cases.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in list.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             let f: Vec<&str> = line.split('\t').collect();
             let (from, to, word) = (f[0], f[1], f[2]);
+            if ![Dict::home(from), Dict::home(to)].iter().all(|c| d.0.contains_key(*c)) {
+                continue;
+            }
             let r = d.lookup(word, from, to).unwrap();
-            // "Visible at a glance": among the first ten answers of any section.
+            // At a glance: among the first ten answers of any section.
             let top: Vec<String> = r
                 .sections
                 .iter()
@@ -369,11 +449,53 @@ mod tests {
                 missing.push(format!("{from}>{to} {word}: wanted {}, got {:?}", f[3], &top[..top.len().min(8)]));
             }
         }
+        missing
+    }
+
+    fn installed() -> Option<Dict> {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let d = crate::packs::open_all(&data).unwrap();
+        if d.0.is_empty() {
+            eprintln!("SKIPPED: no dictionaries in {}", data.display());
+            return None;
+        }
+        Some(d)
+    }
+
+    /// These two run against the real dictionaries that have been built.
+    #[test]
+    fn finds_common_words() {
+        let Some(d) = installed().filter(|d| d.0.contains_key("base")) else { return };
+        let missing = missing(&d, include_str!("../tests/words.tsv"));
+        assert!(missing.is_empty(), "{} missing:\n{}", missing.len(), missing.join("\n"));
         let book = d.lookup("والكتاب", "ar", "en").unwrap();
         assert_eq!(book.sections[0].groups[0].items[0].text, "book");
         let write = d.lookup("يكتبون", "ar", "en").unwrap();
         let best = write.sections[0].groups.iter().flat_map(|g| &g.items).max_by(|a, b| a.score.total_cmp(&b.score));
         assert_eq!(best.unwrap().text, "write");
+    }
+
+    /// Prints the first answers for a look by eye: cargo test shows_answers -- --ignored --nocapture
+    #[test]
+    #[ignore = "for reading, not for checking"]
+    fn shows_answers() {
+        let Some(d) = installed() else { return };
+        for code in d.installed().into_iter().filter(|c| *c != "base") {
+            for w in ["house", "children", "book", "run", "beautiful", "never", "law"] {
+                let r = d.lookup(w, "en", code).unwrap();
+                let s = r.sections.iter().find(|s| !s.groups.is_empty());
+                let mut all: Vec<&Item> = s.iter().flat_map(|s| s.groups.iter().flat_map(|g| &g.items)).collect();
+                all.sort_by(|a, b| b.score.total_cmp(&a.score));
+                println!("{code} {w}: {}", all.iter().take(4).map(|i| i.text.as_str()).collect::<Vec<_>>().join(" | "));
+            }
+        }
+    }
+
+    #[test]
+    fn finds_words_in_packs() {
+        let Some(d) = installed() else { return };
+        eprintln!("installed: {:?}", d.installed());
+        let missing = missing(&d, include_str!("../tests/words-packs.tsv"));
         assert!(missing.is_empty(), "{} missing:\n{}", missing.len(), missing.join("\n"));
     }
 }

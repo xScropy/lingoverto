@@ -12,14 +12,14 @@
 <p align="center">
   <b><a href="https://github.com/xScropy/lingoverto/releases/latest">Download</a></b> ·
   <a href="docs/INSTALL.md">Install guide</a> ·
+  <a href="docs/OFFLINE.md">Offline languages</a> ·
   <a href="#how-to-use-it">How to use it</a> ·
-  <a href="#languages">Languages</a> ·
   <a href="#privacy">Privacy</a>
 </p>
 
 Select text in any program, hold <kbd>Ctrl</kbd> and press <kbd>C</kbd> twice. The translation opens beside your mouse.
 
-Arabic, English and French work **without internet**, from a dictionary with 1.1 million translations and the same sentence models Firefox uses. Fifteen more languages work online. No account, no ads, no tracking.
+Start with one 9 MB file and translate online at once. Then download only the languages you want **without internet**: all 18 have an offline pack with a real dictionary and the same sentence models Firefox uses. No account, no ads, no tracking.
 
 <p align="center">
   <img src="docs/images/demo.gif" alt="Selecting a sentence and pressing Ctrl+C+C opens its translation" width="820">
@@ -28,6 +28,7 @@ Arabic, English and French work **without internet**, from a dictionary with 1.1
 ## What you get
 
 - **Real dictionary entries**, not just one word: meanings, phonetics, examples, and Arabic with full vowel marks. It understands joined and inflected forms such as والكتاب and يكتبون.
+- **Offline, language by language.** Press Download beside a language in Settings and it works without internet. Remove it just as easily.
 - **A second opinion.** With online translation on, every offline answer is compared with an online service. You see whether they agree, and both answers when they don't.
 - **Pronunciation by real people.** Separate British and American recordings for many English words, and a natural voice for everything else.
 - **PDF and Word files.** Drop a file on the window to read it side by side with its translation. A translated Word file is saved next to the original, with its headings, tables and images.
@@ -59,33 +60,33 @@ Five themes, six colours, four text sizes, three window widths and five Arabic f
 
 ## Install
 
-1. Download **`Lingoverto-…-full.zip`** from the [latest release](https://github.com/xScropy/lingoverto/releases/latest). It contains everything, including the offline dictionary.
-2. Right-click the file, choose **Extract All**, and put the folder where you want to keep it.
-3. Open the folder and start **`Lingoverto.exe`**.
+**Choose one of these from the [latest release](https://github.com/xScropy/lingoverto/releases/latest):**
+
+| Download | Size | What it is |
+|---|---|---|
+| **`Lingoverto.exe`** | 9 MB | Only the program. Works online at once; add offline languages later, inside the app. **Best for most people.** |
+| `Lingoverto-…-full.zip` | 225 MB | The program with Arabic, English and French already offline |
+
+1. Put `Lingoverto.exe` in a folder of its own, for example `Documents\Lingoverto`, because it keeps its settings and languages beside itself. If you chose the zip file, right-click it and choose **Extract All**.
+2. Start `Lingoverto.exe`.
 
 Windows may show a blue "Windows protected your PC" window, because the program is new and not signed with a paid certificate. Choose **More info**, then **Run anyway**. If you prefer, [build it yourself](#build-it-yourself).
 
-### Add the offline dictionary later
+### Add offline languages
 
-Took the small **program-only** download? Lingoverto then works online, and you can add the offline files at any time:
+<img src="docs/images/offline.png" alt="The list of offline languages in Settings, each with a Download button" width="400" align="right">
 
-1. Quit Lingoverto: right-click its icon near the clock and choose **Quit**.
-2. Download **`Lingoverto-…-offline-pack.zip`** from the same release page.
-3. Extract it to the place where you extracted the program, so that both `Lingoverto` folders merge.
-4. Check that the folder looks like this, then start Lingoverto again:
+1. Open Lingoverto and press the settings button.
+2. Go to **Offline languages**.
+3. Press **Download** next to each language you want.
 
-```
-Lingoverto
-├── Lingoverto.exe
-├── dict.db          the dictionary
-└── models           the sentence models
-    ├── aren
-    ├── enar
-    ├── enfr
-    └── fren
-```
+That's all. The language works without internet as soon as it says **Works offline**.
 
-**Settings → Offline files** tells you whether both parts were found. The [install guide](docs/INSTALL.md) has more detail, updating, removing and solutions to common problems.
+**Recommended:** *Arabic, English, French*, plus the language you read or study most.
+
+Prefer to do it yourself, or installing on a computer without internet? Every pack is also a [zip file you can download](https://github.com/xScropy/lingoverto/releases/tag/offline-1) and drop on the window. The [offline guide](docs/OFFLINE.md) lists all packs with their sizes and explains each way.
+
+<br clear="right">
 
 ## How to use it
 
@@ -102,16 +103,13 @@ Lingoverto
 
 ## Languages
 
-| | |
-|---|---|
-| **Offline and online** | Arabic, English, French |
-| **Online only** | Chinese, Dutch, German, Hindi, Indonesian, Italian, Japanese, Korean, Persian, Polish, Portuguese, Russian, Spanish, Turkish, Urdu |
+Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Persian, Polish, Portuguese, Russian, Spanish, Turkish and Urdu. **All of them work online, and offline once you download their pack.**
 
-The free online service, MyMemory, allows about 5,000 characters a day. For more, and for better sentences, add your own free [DeepL API key](https://www.deepl.com/pro-api) in Settings (500,000 characters a month).
+The free online service, MyMemory, allows about 5,000 characters a day. Offline languages have no limit. For better online sentences, add your own free [DeepL API key](https://www.deepl.com/pro-api) in Settings (500,000 characters a month).
 
 ## Privacy
 
-- **Online translation off:** your text never leaves your computer.
+- **Online translation off:** your text never leaves your computer. Downloading an offline language sends none of your text either.
 - **Online translation on:** the text you look up is sent to MyMemory (or DeepL, with your key), Wiktionary and dictionaryapi.dev, and to Google Translate when you press the speaker. Don't use the shortcut on passwords.
 - Lingoverto only reacts to Ctrl+C pressed twice. It doesn't record keys and has no analytics.
 - WebView2, the Windows component that draws the window, may contact Microsoft on its own to check your Windows account sign-in. That doesn't include your text.
@@ -120,7 +118,7 @@ The free online service, MyMemory, allows about 5,000 characters a day. For more
 
 - Machine translation makes mistakes. Have important documents checked by a person.
 - Scanned PDFs are pictures and can't be read yet. The layout of a PDF isn't kept; its text goes into a new Word file.
-- The first offline sentence takes 2 to 4 seconds while the model loads, and the ones after it a fraction of a second. The models use up to about 1.3 GB of memory while working, and free it after two minutes.
+- The first offline sentence takes 2 to 4 seconds while the model loads, and the ones after it a fraction of a second. Sentences between two languages other than English go through English. The models use up to about 1.3 GB of memory while working, and free it after two minutes.
 - The Google voice is an unofficial service and may stop working. Recordings and Windows voices don't depend on it.
 
 ## Build it yourself
@@ -134,11 +132,14 @@ cargo test
 cargo run -p lingoverto
 ```
 
-For the offline files, extract the offline pack and move `dict.db` and `models` into a folder named `data`. To build the dictionary from its original sources instead (about 800 MB to download), run this in Git Bash:
+Offline languages can be downloaded in the app, as usual. To build them from their original sources instead (about 3 GB to download), run this in Git Bash, with Python 3.11 or newer:
 
 ```bash
-bash dictbuild/fetch.sh
+bash dictbuild/fetch.sh                                         # Arabic, English, French
 cargo run --profile tool -p dictbuild -- data/raw data/dict.db
+python dictbuild/fetch_models.py                                # sentence models of all languages
+python dictbuild/build_packs.py                                 # dictionaries of the other 15
+python dictbuild/make_packs.py offline-1                        # zip files and checksums
 ```
 
 `package.ps1` creates the same zip files as the releases.
@@ -147,7 +148,7 @@ cargo run --profile tool -p dictbuild -- data/raw data/dict.db
 |---|---|
 | `app/` | The program: shortcut, tray, dictionary lookup, online services, documents, speech |
 | `app/ui/` | The window, in plain HTML, CSS and JavaScript |
-| `dictbuild/` | Turns Wiktionary, WikDict and FreeDict into `dict.db` |
+| `dictbuild/` | Turns Wiktionary, WikDict and FreeDict into the offline dictionaries |
 | `norm/` | Spelling rules for Arabic, English and French, shared by both |
 
 ## Contributing

@@ -1,7 +1,13 @@
-//! Builds `dict.db`, the app's single offline dictionary, from open data:
-//! Wiktionary (kaikki.org), WikDict and FreeDict.
+//! Builds the offline dictionaries from open data: Wiktionary (kaikki.org),
+//! WikDict and FreeDict.
 //!
-//! Usage: dictbuild <raw-data-dir> <output.db>
+//!     dictbuild <raw-data-dir> <output.db>        Arabic, English and French (dict.db)
+//!     dictbuild english <English.jsonl.gz> <dir>  starts one pack per other language
+//!     dictbuild pack <code> <dir> <Language.jsonl.gz> [en-xx.sqlite3] [xx-en.sqlite3]
+//!                                                 completes <dir>/<code>.db
+//!     dictbuild polish <code> <file.db>           repeats the last step on a finished pack
+//!
+//! `build_packs.py` downloads the sources and runs the last two.
 use flate2::read::MultiGzDecoder;
 use norm::{gloss_words, key};
 use rusqlite::{params, Connection, Transaction};
@@ -13,6 +19,9 @@ use std::fs::File;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
+
+/// Languages with a pack of their own.
+const PACKS: &[&str] = &["zh", "es", "de", "pt", "ru", "ja", "ko", "it", "tr", "hi", "ur", "fa", "id", "nl", "pl"];
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -45,6 +54,8 @@ struct Entry {
     sounds: Vec<Sound>,
     senses: Vec<Sense>,
     translations: Vec<Trans>,
+    /// Simplified Chinese pages only point to the traditional one.
+    redirects: Vec<String>,
 }
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -57,6 +68,8 @@ struct Form {
 struct Sound {
     ipa: String,
     mp3_url: String,
+    zh_pron: String,
+    tags: Vec<String>,
 }
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -92,7 +105,10 @@ struct Trans {
 impl Trans {
     /// Records name the language as `code`, `lang_code`, or both.
     fn lang(&self) -> &str {
-        if self.code.is_empty() { &self.lang_code } else { &self.code }
+        match if self.code.is_empty() { &*self.lang_code } else { &*self.code } {
+            "cmn" => "zh",
+            l => l,
+        }
     }
 }
 
@@ -140,6 +156,10 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn wiktionary(out: &mut Out, path: &Path, lang: &str) -> Res<()> {
+    each_entry(path, lang, |e| wiktionary_entry(out, e, lang))
+}
+
+fn each_entry(path: &Path, lang: &str, mut each: impl FnMut(&Entry) -> Res<()>) -> Res<()> {
     let mut reader = BufReader::with_capacity(1 << 20, MultiGzDecoder::new(File::open(path)?));
     let mut line = Vec::new();
     let (mut n, mut bad) = (0u64, 0u64);
@@ -162,11 +182,11 @@ fn wiktionary(out: &mut Out, path: &Path, lang: &str) -> Res<()> {
         if e.word.is_empty() || e.word.len() > 120 || matches!(e.pos.as_str(), "character" | "symbol" | "punct") {
             continue;
         }
-        wiktionary_entry(out, &e, lang)?;
+        each(&e)?;
     }
     println!("{lang}: {n} Wiktionary records, {bad} unreadable");
     // A truncated or reformatted dump must not quietly produce a thin dictionary.
-    if n < 10_000 || bad * 100 > n {
+    if n < 5_000 || bad * 100 > n {
         return Err(format!("{} looks damaged", path.display()).into());
     }
     Ok(())
@@ -174,8 +194,16 @@ fn wiktionary(out: &mut Out, path: &Path, lang: &str) -> Res<()> {
 
 fn wiktionary_entry(out: &mut Out, e: &Entry, lang: &str) -> Res<()> {
     let tagged = |t: &str| e.forms.iter().find(|f| f.tags.iter().any(|x| x == t)).map(|f| f.form.as_str());
-    let roman = tagged("romanization").unwrap_or("");
-    let head = tagged("canonical").unwrap_or(&e.word);
+    let pinyin = e.sounds.iter().find(|s| !s.zh_pron.is_empty() && s.tags.iter().any(|t| t == "Pinyin")).map(|s| s.zh_pron.as_str());
+    let roman = tagged("romanization").or(pinyin).unwrap_or("");
+    let simplified = tagged("Simplified-Chinese").filter(|s| lang == "zh" && *s != e.word);
+    // Reverse translations show the usual spelling; the entry itself shows both.
+    let usual = simplified.or(tagged("canonical")).unwrap_or(&e.word);
+    let both = simplified.map(|s| format!("{s} ({})", e.word));
+    let head = both.as_deref().unwrap_or(usual);
+    for r in &e.redirects {
+        out.form(lang, &e.word, r)?;
+    }
 
     let mut defs = Vec::new();
     for s in &e.senses {
@@ -195,17 +223,19 @@ fn wiktionary_entry(out: &mut Out, e: &Entry, lang: &str) -> Res<()> {
         }
         if lang != "en" {
             for w in gloss_words(gloss) {
-                out.tr("en", &w, lang, &e.pos, "", head, roman, src::WIKTIONARY_REVERSE)?;
+                out.tr("en", &w, lang, &e.pos, "", usual, roman, src::WIKTIONARY_REVERSE)?;
             }
         }
     }
 
-    // Arabic verbs and nouns carry their full inflection tables; indexing them
-    // lets an inflected word copied from a text find its dictionary form.
-    if lang == "ar" {
+    // Entries carry their full inflection tables; indexing them lets an
+    // inflected word copied from a text find its dictionary form.
+    if lang != "en" && lang != "fr" {
         for f in &e.forms {
             let skip = f.form.contains(' ')
-                || !f.form.chars().any(norm::is_arabic)
+                || f.form.len() > 60
+                || !f.form.chars().any(char::is_alphabetic)
+                || (lang == "ar" && !f.form.chars().any(norm::is_arabic))
                 || f.tags.iter().any(|t| matches!(t.as_str(), "romanization" | "canonical" | "table-tags" | "inflection-template"));
             if !skip {
                 out.form(lang, &f.form, &e.word)?;
@@ -291,14 +321,203 @@ fn freedict(out: &mut Out, path: &Path, from: &str, to: &str) -> Res<()> {
     Ok(())
 }
 
+/// Opens an unfinished database with the settings for bulk writing.
+fn writer(path: &Path) -> Res<Connection> {
+    let db = Connection::open(path)?;
+    db.execute_batch("PRAGMA page_size=8192; PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-60000;")?;
+    Ok(db)
+}
+
+fn finish(db: Connection, unfinished: &Path, dest: &Path) -> Res<()> {
+    db.execute_batch(
+        "CREATE INDEX tr_key ON tr(lang, key, dst); CREATE INDEX entries_key ON entries(lang, key); ANALYZE; VACUUM;",
+    )?;
+    let mut counts = Vec::new();
+    for t in ["entries", "tr", "forms", "popularity"] {
+        let n: i64 = db.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?;
+        counts.push(format!("{n} {t}"));
+    }
+    drop(db);
+    std::fs::rename(unfinished, dest)?;
+    println!("wrote {}: {}, {} MB", dest.display(), counts.join(", "), std::fs::metadata(dest)?.len() / 1_000_000);
+    Ok(())
+}
+
+/// Reads the large English file once and spreads its translations over the packs.
+fn start_packs(english: &Path, dir: &Path) -> Res<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut dbs = Vec::new();
+    for l in PACKS {
+        let path = dir.join(format!("{l}.part"));
+        let _ = std::fs::remove_file(&path);
+        let db = writer(&path)?;
+        db.execute_batch(SCHEMA)?;
+        dbs.push(db);
+    }
+    let mut txs = Vec::new();
+    for db in &mut dbs {
+        txs.push(db.transaction()?);
+    }
+    let mut outs: Vec<Out> = txs.iter().map(|tx| Out { tx, seen: HashSet::new(), english: HashSet::new() }).collect();
+    each_entry(english, "en", |e| {
+        let all: Vec<&Trans> = e.translations.iter().chain(e.senses.iter().flat_map(|s| &s.translations)).collect();
+        if all.is_empty() {
+            return Ok(());
+        }
+        for (out, lang) in outs.iter_mut().zip(PACKS) {
+            let mut found = false;
+            for t in all.iter().filter(|t| t.lang() == *lang) {
+                found = true;
+                out.tr("en", &e.word, lang, &e.pos, &t.sense, &t.word, &t.roman, src::WIKTIONARY)?;
+                out.tr(lang, &t.word, "en", &e.pos, &t.sense, &e.word, "", src::WIKTIONARY)?;
+                // The same meaning in Arabic and French gives direct pairs.
+                for o in all.iter().filter(|o| matches!(o.lang(), "ar" | "fr") && !t.sense.is_empty() && o.sense == t.sense) {
+                    out.tr(lang, &t.word, o.lang(), &e.pos, &t.sense, &o.word, &o.roman, src::VIA_ENGLISH)?;
+                    out.tr(o.lang(), &o.word, lang, &e.pos, &t.sense, &t.word, &t.roman, src::VIA_ENGLISH)?;
+                }
+            }
+            if found && all.len() >= 5 {
+                out.tx
+                    .prepare_cached("INSERT INTO popularity VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET n=max(n,?2)")?
+                    .execute(params![key(&e.word), all.len() as i64])?;
+            }
+        }
+        Ok(())
+    })?;
+    drop(outs);
+    for tx in txs {
+        tx.commit()?;
+    }
+    println!("started {} packs", PACKS.len());
+    Ok(())
+}
+
+/// Brings one word of a pack's own language into the form people use, or drops it.
+/// The second value is another spelling that should lead to it.
+fn tidy(lang: &str, word: &str) -> Option<(String, Option<String>)> {
+    if word.contains("{{") || word.contains("For pronunciation") {
+        return None; // leftovers of the wiki's own markup
+    }
+    match lang {
+        "zh" => {
+            // "詞典 /词典" names the traditional and the simplified spelling. Words
+            // without any Chinese character are Dungan or foreign.
+            let han = |s: &str| s.chars().any(|c| matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{20000}'..='\u{3FFFF}'));
+            let parts: Vec<&str> = word.split('/').map(str::trim).filter(|p| han(p)).collect();
+            let last = parts.last()?;
+            Some((last.to_string(), (parts.len() > 1).then(|| parts[0].to_string())))
+        }
+        // Stress marks belong to textbooks, not to Russian spelling.
+        "ru" => Some((word.replace('\u{301}', ""), None)),
+        _ => Some((word.to_string(), None)),
+    }
+}
+
+fn is_pinyin(s: &str) -> bool {
+    s.chars().any(|c| "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ".contains(c)) && !s.chars().any(|c| c.is_numeric())
+}
+
+/// Rewrites the translations of a pack in tidy form, without the duplicates this brings to light.
+fn polish(tx: &Transaction, lang: &str) -> Res<()> {
+    tx.execute_batch("ALTER TABLE tr RENAME TO old; CREATE INDEX IF NOT EXISTS pinyin ON entries(lang, key);")?;
+    let table = SCHEMA.lines().find(|l| l.starts_with("CREATE TABLE tr(")).ok_or("no table for translations")?;
+    tx.execute_batch(table)?;
+    let mut out = Out { tx, seen: HashSet::new(), english: HashSet::new() };
+    let mut q = tx.prepare("SELECT lang, word, dst, pos, sense, text, roman, src FROM old ORDER BY rowid")?;
+    let mut reading = tx.prepare("SELECT roman FROM entries WHERE lang=? AND key=? AND roman<>'' LIMIT 1")?;
+    let mut rows = q.query([])?;
+    let (mut before, mut dropped) = (0, 0);
+    while let Some(r) = rows.next()? {
+        before += 1;
+        let (from, mut word, dst, pos): (String, String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+        let (sense, mut text, mut roman, src): (String, String, String, u8) = (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+        let own = if from == lang { &mut word } else { &mut text };
+        let Some((tidied, other)) = tidy(lang, own) else {
+            dropped += 1;
+            continue;
+        };
+        if let Some(other) = other {
+            out.form(lang, &other, &tidied)?;
+        }
+        *own = tidied;
+        if from == lang {
+            // "umgehen (mit)" is looked up as "umgehen".
+            if let Some((bare, _)) = word.split_once(" (").filter(|(b, _)| !b.is_empty()) {
+                word = bare.to_string();
+            }
+        } else if lang == "zh" && !is_pinyin(&roman) {
+            // Readings of other Chinese languages: use the Mandarin one, if known.
+            let lemma: Option<String> = tx
+                .prepare_cached("SELECT lemma FROM forms WHERE lang='zh' AND key=? LIMIT 1")?
+                .query_row([key(&text)], |r| r.get(0))
+                .ok();
+            roman = [Some(text.clone()), lemma]
+                .into_iter()
+                .flatten()
+                .filter_map(|w| reading.query_row(params![lang, key(&w)], |r| r.get::<_, String>(0)).ok())
+                .find(|r| is_pinyin(r))
+                .unwrap_or_default();
+        }
+        out.tr(&from, &word, &dst, &pos, &sense, &text, &roman, src)?;
+    }
+    drop(rows);
+    drop(q);
+    drop(reading);
+    tx.execute_batch("DROP INDEX pinyin; DROP TABLE old;")?;
+    println!("{lang}: tidied {before} translations, dropped {dropped}");
+    Ok(())
+}
+
+/// Applies `polish` to a finished pack.
+fn polish_finished(lang: &str, path: &Path) -> Res<()> {
+    let work = path.with_extension("tmp");
+    std::fs::copy(path, &work)?;
+    let mut db = writer(&work)?;
+    db.execute_batch("DROP INDEX tr_key; DROP INDEX entries_key;")?;
+    let tx = db.transaction()?;
+    polish(&tx, lang)?;
+    tx.commit()?;
+    finish(db, &work, path)
+}
+
+fn complete_pack(lang: &str, dir: &Path, own: &Path, pairs: &[String]) -> Res<()> {
+    if !PACKS.contains(&lang) {
+        return Err(format!("{lang} has no pack").into());
+    }
+    let part = dir.join(format!("{lang}.part"));
+    // Work on a copy, so that a failed run can be repeated.
+    let work = dir.join(format!("{lang}.tmp"));
+    std::fs::copy(&part, &work)?;
+    let mut db = writer(&work)?;
+    let tx = db.transaction()?;
+    let mut out = Out { tx: &tx, seen: HashSet::new(), english: HashSet::new() };
+    wiktionary(&mut out, own, lang)?;
+    for p in pairs {
+        let name = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let (from, to) = name.split_once('-').ok_or("a WikDict file is named like en-es.sqlite3")?;
+        wikdict(&mut out, Path::new(p), from, to)?;
+    }
+    drop(out);
+    polish(&tx, lang)?;
+    tx.commit()?;
+    finish(db, &work, &dir.join(format!("{lang}.db")))?;
+    std::fs::remove_file(part)?;
+    Ok(())
+}
+
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("english") if args.len() == 4 => return start_packs(Path::new(&args[2]), Path::new(&args[3])),
+        Some("polish") if args.len() == 4 => return polish_finished(&args[2], Path::new(&args[3])),
+        Some("pack") if args.len() >= 5 => return complete_pack(&args[2], Path::new(&args[3]), Path::new(&args[4]), &args[5..]),
+        _ => {}
+    }
     let [_, raw, dest] = &args[..] else { return Err("usage: dictbuild <raw-data-dir> <output.db>".into()) };
     let raw = Path::new(raw);
     let tmp = format!("{dest}.tmp");
     let _ = std::fs::remove_file(&tmp);
-    let mut db = Connection::open(&tmp)?;
-    db.execute_batch("PRAGMA page_size=8192; PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-400000;")?;
+    let mut db = writer(Path::new(&tmp))?;
     db.execute_batch(SCHEMA)?;
     let tx = db.transaction()?;
     let mut out = Out { tx: &tx, seen: HashSet::new(), english: HashSet::new() };
@@ -312,15 +531,23 @@ fn main() -> Res<()> {
     freedict(&mut out, &raw.join("freedict-ae/x/ara-eng/ara-eng.tei"), "ar", "en")?;
     drop(out);
 
-    tx.execute_batch("CREATE INDEX tr_key ON tr(lang, key, dst); CREATE INDEX entries_key ON entries(lang, key);")?;
     tx.commit()?;
-    db.execute_batch("ANALYZE; VACUUM;")?;
-    for t in ["entries", "tr", "forms", "popularity"] {
-        let n: i64 = db.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?;
-        println!("{t}: {n} rows");
+    finish(db, Path::new(&tmp), Path::new(dest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_pinyin, tidy};
+
+    #[test]
+    fn tidies_words() {
+        let t = |l: &str, w: &str| tidy(l, w).map(|(a, b)| (a, b.unwrap_or_default()));
+        let own = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        assert_eq!(t("zh", "詞典 /词典"), own("词典", "詞典"));
+        assert_eq!(t("zh", "朋友"), own("朋友", ""));
+        assert_eq!(t("zh", "фу"), None);
+        assert_eq!(t("es", "{{t+|1=es|2=francés}}"), None);
+        assert_eq!(t("ru", "кни\u{301}га"), own("книга", ""));
+        assert!(is_pinyin("shūběn") && !is_pinyin("chheh") && !is_pinyin("bou⁶⁻² dzai²"));
     }
-    drop(db);
-    std::fs::rename(&tmp, dest)?;
-    println!("wrote {dest} ({} MB)", std::fs::metadata(dest)?.len() / 1_000_000);
-    Ok(())
 }

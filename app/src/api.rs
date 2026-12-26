@@ -1,5 +1,6 @@
 //! Requests from the page: its files, the models, and `/api/...` calls.
 use crate::dict::Dict;
+use crate::packs;
 use crate::docs::{self, Doc};
 use crate::online::Online;
 use crate::settings::{self, Settings};
@@ -8,8 +9,8 @@ use crate::{clipboard, lang, speech, Msg};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use tao::event_loop::EventLoopProxy;
 use wry::http::{Request, Response};
 
@@ -18,8 +19,11 @@ type Body = Cow<'static, [u8]>;
 pub struct App {
     data: PathBuf,
     pub user_dir: PathBuf,
-    /// Missing until the user adds the offline files.
-    dict: Option<Dict>,
+    /// The dictionaries of the installed packs.
+    dict: RwLock<Dict>,
+    /// Set to stop the running pack download; one runs at a time.
+    cancel_pack: AtomicBool,
+    pack_busy: AtomicBool,
     online: Online,
     settings: Mutex<Settings>,
     /// The open document and its number, so a late reply cannot touch a newer file.
@@ -38,19 +42,23 @@ impl Mutexed<EventLoopProxy<Msg>> {
 }
 
 impl App {
-    pub fn new(data: PathBuf, dict: Option<Dict>, proxy: EventLoopProxy<Msg>) -> Self {
+    pub fn new(data: PathBuf, proxy: EventLoopProxy<Msg>) -> Self {
         // Tests point this elsewhere so they never touch the user's settings.
         let user_dir = std::env::var_os("LINGOVERTO_USERDATA").map_or_else(|| data.join("userdata"), PathBuf::from);
-        Self {
+        let app = Self {
             settings: Mutex::new(Settings::load(&user_dir)),
             data,
             user_dir,
-            dict,
+            dict: RwLock::default(),
+            cancel_pack: AtomicBool::new(false),
+            pack_busy: AtomicBool::new(false),
             online: Online::new(),
             doc: Mutex::default(),
             proxy: Mutexed(Mutex::new(proxy)),
             hwnd: AtomicIsize::new(0),
-        }
+        };
+        app.load_dictionaries();
+        app
     }
 
     pub fn settings(&self) -> MutexGuard<'_, Settings> {
@@ -62,11 +70,14 @@ impl App {
     }
 
     fn detect(&self, text: &str) -> &'static str {
-        lang::detect(text, |l, w| self.dict.as_ref().is_some_and(|d| d.knows(l, w)))
+        lang::detect(text, |l, w| self.dict.read().unwrap().knows(l, w))
     }
 
     /// Reads a file in the background and tells the page about it.
     pub fn open_document(self: &Arc<Self>, path: PathBuf) {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            return self.open_pack(path);
+        }
         let app = self.clone();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.to_page(json!({ "type": "doc-loading", "name": name }));
@@ -86,12 +97,78 @@ impl App {
         });
     }
 
+    fn load_dictionaries(&self) {
+        match packs::open_all(&self.data) {
+            Ok(d) => *self.dict.write().unwrap() = d,
+            Err(e) => self.to_page(json!({ "type": "pack", "code": "", "state": "error", "error": e })),
+        }
+    }
+
+    /// Installs a pack in the background, from a file or else from the project page.
+    fn start_pack(self: &Arc<Self>, pack: packs::Pack, file: Option<PathBuf>) -> Result<(), String> {
+        if self.pack_busy.swap(true, Ordering::Relaxed) {
+            return Err("Another pack is being installed. Please wait until it is finished.".into());
+        }
+        self.cancel_pack.store(false, Ordering::Relaxed);
+        self.proxy.send_event(Msg::Busy(true));
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let tell = |state: &str, done: u64, error: &str| {
+                app.to_page(json!({ "type": "pack", "code": pack.code, "state": state, "done": done, "total": pack.size, "error": error }));
+            };
+            let run = || -> Result<(), String> {
+                let zip = match &file {
+                    Some(f) => f.clone(),
+                    None => {
+                        tell("downloading", 0, "");
+                        let last = std::cell::Cell::new(std::time::Instant::now());
+                        packs::download(&app.online.agent, &pack, &app.user_dir.join("downloads"), &app.cancel_pack, |done| {
+                            if last.get().elapsed().as_millis() > 200 {
+                                last.set(std::time::Instant::now());
+                                tell("downloading", done, "");
+                            }
+                        })?
+                    }
+                };
+                tell("installing", pack.size, "");
+                *app.dict.write().unwrap() = Dict::default(); // Windows cannot replace open files
+                let result = packs::install(&zip, &pack, &app.data);
+                app.load_dictionaries();
+                if file.is_none() && result.is_ok() {
+                    let _ = std::fs::remove_file(zip);
+                }
+                result
+            };
+            let result = run();
+            app.pack_busy.store(false, Ordering::Relaxed);
+            app.proxy.send_event(Msg::Busy(false));
+            match result {
+                Ok(()) => tell("done", pack.size, ""),
+                Err(e) if e == packs::CANCELLED => tell("cancelled", 0, ""),
+                Err(e) => tell("error", 0, &e),
+            }
+        });
+        Ok(())
+    }
+
+    /// A zip file dropped or chosen by the user.
+    fn open_pack(self: &Arc<Self>, path: PathBuf) {
+        let app = self.clone();
+        self.to_page(json!({ "type": "pack", "code": "", "state": "checking" }));
+        std::thread::spawn(move || {
+            if let Err(e) = packs::identify(&path).and_then(|p| app.start_pack(p, Some(path))) {
+                app.to_page(json!({ "type": "pack", "code": "", "state": "error", "error": e }));
+            }
+        });
+    }
+
     fn state(&self) -> Value {
         let s = self.settings();
         json!({
             "welcomed": s.welcomed, "online": s.online, "first": s.first, "second": s.second,
             "theme": s.theme, "accent": s.accent, "text_size": s.text_size, "width": s.width, "arabic_font": s.arabic_font, "english": s.english,
-            "version": env!("CARGO_PKG_VERSION"), "dictionary": self.dict.is_some(), "models": self.data.join("models/enar").is_dir(), "deepl": s.has_deepl(), "autostart": settings::autostart(), "voices": speech::available(),
+            "version": env!("CARGO_PKG_VERSION"), "dictionaries": self.dict.read().unwrap().installed(), "models": packs::models(&self.data),
+            "packs": packs::all().iter().map(|p| json!({ "code": p.code, "size": p.size })).collect::<Vec<_>>(), "deepl": s.has_deepl(), "autostart": settings::autostart(), "voices": speech::available(),
         })
     }
 
@@ -141,12 +218,29 @@ impl App {
             "state" => self.state(),
             "settings" => self.change_settings(v)?,
             "detect" => json!(self.detect(s("text"))),
-            "lookup" => match &self.dict {
-                Some(d) if lang::offline(s("from")) && lang::offline(s("to")) => {
-                    json!(d.lookup(s("text"), language("from")?, language("to")?).map_err(|e| e.to_string())?)
+            "lookup" => {
+                let found = self.dict.read().unwrap().lookup(s("text"), language("from")?, language("to")?);
+                json!(found.map_err(|e| e.to_string())?)
+            }
+            "pack-download" => {
+                let pack = packs::find(s("code"))?;
+                self.start_pack(pack, None)?;
+                json!(true)
+            }
+            "pack-cancel" => {
+                self.cancel_pack.store(true, Ordering::Relaxed);
+                json!(true)
+            }
+            "pack-remove" => {
+                if self.pack_busy.load(Ordering::Relaxed) {
+                    return Err("Please wait until the current pack is finished".into());
                 }
-                _ => json!(crate::dict::Lookup::default()),
-            },
+                *self.dict.write().unwrap() = Dict::default(); // Windows cannot delete open files
+                let result = packs::remove(s("code"), &self.data);
+                self.load_dictionaries();
+                result?;
+                self.state()
+            }
             "online" => {
                 allow_online()?;
                 let key = self.settings().deepl_key();
@@ -240,7 +334,7 @@ fn pick_file(owner: isize) -> Result<Option<PathBuf>, String> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let run = || -> windows::core::Result<PathBuf> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
-            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Documents"), pszSpec: w!("*.pdf;*.docx;*.txt") }])?;
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Documents and offline packs"), pszSpec: w!("*.pdf;*.docx;*.txt;*.zip") }])?;
             d.Show(Some(HWND(owner as _)))?;
             let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let path = name.to_string().unwrap_or_default();

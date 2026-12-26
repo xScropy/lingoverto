@@ -3,11 +3,10 @@
 const $ = id => document.getElementById(id);
 const NAMES = { ar: 'Arabic', en: 'English', fr: 'French', zh: 'Chinese', es: 'Spanish', de: 'German', pt: 'Portuguese', ru: 'Russian',
   ja: 'Japanese', ko: 'Korean', it: 'Italian', tr: 'Turkish', hi: 'Hindi', ur: 'Urdu', fa: 'Persian', id: 'Indonesian', nl: 'Dutch', pl: 'Polish' };
-const OFFLINE = ['ar', 'en', 'fr'];
+const BASE = ['ar', 'en', 'fr']; // these three share one offline pack
 const RTL = ['ar', 'ur', 'fa'];
 const dirOf = l => (RTL.includes(l) ? 'rtl' : 'ltr');
 const PROJECT = 'https://github.com/xScropy/lingoverto';
-const RELEASES = PROJECT + '/releases/latest';
 let settings = {};
 let voices = [];
 
@@ -39,23 +38,24 @@ function target(from) {
   const to = chosenTo[from] || (from === settings.first ? settings.second : settings.first);
   return to !== from ? to : from === 'en' ? 'ar' : 'en';
 }
-const offlinePair = (from, to) => OFFLINE.includes(from) && OFFLINE.includes(to);
+const steps = (from, to) => (from === 'en' || to === 'en' ? [from + to] : [from + 'en', 'en' + to]);
+const offlineSentences = (from, to) => steps(from, to).every(p => settings.models.includes(p));
+const packOf = l => (BASE.includes(l) ? 'base' : l);
+const hasWords = l => settings.dictionaries.includes(packOf(l));
+const offlineWords = (from, to) => hasWords(from) && hasWords(to);
+const offlinePair = (from, to) => offlineSentences(from, to) || offlineWords(from, to);
 
 // Explains why nothing can be translated right now, or returns null.
 function obstacle(from, to) {
-  if (settings.online) return null;
-  if (!offlinePair(from, to)) {
-    const which = OFFLINE.includes(from) ? to : from;
-    return [`${NAMES[which]} is translated online, and online translation is off. Turning it on sends the text you look up to MyMemory.`,
-      el('button', { textContent: 'Turn on', onclick: async () => { await change({ online: true }); doc ? translateDoc() : translate(); } })];
-  }
-  if (!settings.models && !settings.dictionary) {
-    return ['The offline files are not installed yet. Put dict.db and the models folder beside Lingoverto.exe, or turn on online translation.',
-      el('button', { textContent: 'Get the offline files', onclick: () => api('open', { url: RELEASES }) }),
-      el('button', { textContent: 'Use online', onclick: async () => { await change({ online: true }); translate(); } })];
-  }
-  return null;
+  if (settings.online || offlinePair(from, to)) return null;
+  const missing = [...new Set([from, to].filter(l => !hasWords(l) || !steps(l, 'en').every(p => l === 'en' || settings.models.includes(p))).map(packOf))];
+  const names = missing.map(c => (c === 'base' ? 'Arabic, English and French' : NAMES[c])).join(' and ');
+  const packs = settings.packs.filter(p => missing.includes(p.code));
+  return [`To translate this without internet, download ${names} (${megabytes(packs.reduce((n, p) => n + p.size, 0))}). Or use online translation, which sends the text you look up to MyMemory.`,
+    el('button', { className: 'solid', textContent: 'Offline languages', onclick: () => panel('settings', 'offline') }),
+    el('button', { textContent: 'Use online', onclick: async () => { await change({ online: true }); doc ? translateDoc() : translate(); } })];
 }
+const megabytes = n => `${Math.max(1, Math.round(n / 1e6))} MB`;
 
 // Ignores case, accents, vowel marks, punctuation and spelling variants.
 function plain(s) {
@@ -111,12 +111,11 @@ async function translate() {
   if (from === 'en') showAccents(id, text, from);
   const problem = obstacle(from, to);
   if (problem) return note(...problem);
-  const local = offlinePair(from, to) && (settings.models || settings.dictionary);
-  if (!local) return translateOnline(id);
+  if (!offlinePair(from, to)) return translateOnline(id);
 
   const words = text.split(/\s+/).length;
   let known = [];
-  if (settings.dictionary && words <= 4 && text.length <= 60) {
+  if (words <= 4 && text.length <= 60) {
     const found = await api('lookup', { text, from, to });
     if (id !== run) return;
     known = found.sections.flatMap(s => s.groups.flatMap(g => g.items.map(i => i.text)));
@@ -129,6 +128,11 @@ async function translate() {
       const hint = manual === 'auto' ? `Not an ${NAMES[from]} word I know. For another language, choose it at the top left. Did you mean:` : 'Did you mean:';
       note(hint.replace('an French', 'a French'), ...found.suggestions.map(w => el('button', { textContent: w, onclick: () => setText(w) })));
     }
+  }
+  if (!current.result && !offlineSentences(from, to)) {
+    // Only the dictionary is installed, and it does not know this text.
+    if (settings.online) return translateOnline(id);
+    return note('Not in the offline dictionary. Install the complete pack in Settings, or turn on online translation.');
   }
   const online = settings.online ? checkOnline(id, known) : null;
   if (!current.result) {
@@ -438,8 +442,8 @@ async function translateDoc() {
   const d = doc;
   const { from, to, paragraphs } = d;
   const problem = obstacle(from, to);
-  const online = !offlinePair(from, to) || !settings.models || (settings.online && $('doc-online').checked);
-  $('doc-online-label').hidden = !settings.online || !offlinePair(from, to) || !settings.models;
+  const online = !offlineSentences(from, to) || (settings.online && $('doc-online').checked);
+  $('doc-online-label').hidden = !settings.online || !offlineSentences(from, to);
   d.texts = new Array(paragraphs.length);
   $('from').options[0].textContent = `${NAMES[from]} (detected)`;
   $('to').value = to;
@@ -453,7 +457,7 @@ async function translateDoc() {
   if (problem) {
     docButtons('stopped');
     $('doc-status').className = 'error';
-    return $('doc-status').replaceChildren(...problem.slice(0, 1), ' ', problem.at(-1));
+    return $('doc-status').replaceChildren(problem[0], ' ', ...problem.slice(1));
   }
 
   const memory = new Map(); // repeated headers and labels are translated once
@@ -522,10 +526,8 @@ function applySettings(s) {
   $('s-font').value = s.arabic_font;
   $('s-english').value = s.english;
   $('s-about').textContent = `Lingoverto ${s.version}. `;
-  const files = [s.dictionary ? 'Dictionary installed.' : 'Dictionary missing.', s.models ? 'Sentence models installed.' : 'Sentence models missing.'];
-  $('s-offline').replaceChildren(el('small', { textContent: files.join(' ') }), ...(s.dictionary && s.models ? [] : [el('br'),
-    el('small', { textContent: 'Download the offline pack, unzip it into the folder of Lingoverto.exe, and start Lingoverto again. ' }),
-    el('button', { type: 'button', textContent: 'Get the offline pack', onclick: () => api('open', { url: RELEASES }) })]));
+  $('w-offline-row').hidden = s.dictionaries.includes('base');
+  showPacks();
   $('s-online').checked = s.online;
   $('s-auto').checked = s.autostart;
   for (const p of ['s', 'w']) {
@@ -537,6 +539,72 @@ function applySettings(s) {
 }
 const ACCENTS = { teal: '#1a8a7d', blue: '#2f6fd6', violet: '#8257cf', rose: '#cc3d70', orange: '#d0621f', gray: '#6b7683' };
 
+// ---- Offline languages -----------------------------------------------------
+
+let packNow = null; // the pack being installed: { code, state, done, total }
+
+function showPacks() {
+  const rows = settings.packs.map(p => {
+    const name = p.code === 'base' ? 'Arabic, English, French' : NAMES[p.code];
+    const installed = settings.dictionaries.includes(p.code);
+    const row = el('li', {}, el('span', { className: 'pack-name', textContent: name }));
+    if (packNow?.code === p.code) {
+      const done = packNow.done / packNow.total;
+      row.append(el('span', { className: 'pack-info', textContent: packNow.state === 'installing' ? 'Installing…' : `${megabytes(packNow.done)} of ${megabytes(packNow.total)}` }),
+        packNow.state === 'installing' ? null : el('button', { type: 'button', textContent: 'Stop', onclick: () => api('pack-cancel') }),
+        el('progress', packNow.state === 'installing' ? {} : { value: done, max: 1 }));
+    } else if (installed) {
+      row.append(el('span', { className: 'pack-info installed' }, icon('check'), 'Works offline'),
+        el('button', { type: 'button', textContent: 'Remove', disabled: !!packNow, onclick: () => removePack(p.code) }));
+    } else {
+      row.append(el('span', { className: 'pack-info', textContent: megabytes(p.size) }),
+        el('button', { type: 'button', textContent: 'Download', disabled: !!packNow, onclick: () => downloadPack(p.code) }));
+    }
+    return row;
+  });
+  $('packs').replaceChildren(...rows);
+}
+
+function packNote(text) {
+  $('pack-note').textContent = text;
+  $('pack-note').hidden = !text;
+}
+async function downloadPack(code) {
+  packNote('');
+  try {
+    await api('pack-download', { code });
+  } catch (e) {
+    packNote(e.message);
+  }
+}
+async function removePack(code) {
+  packNote('');
+  try {
+    applySettings(await api('pack-remove', { code }));
+  } catch (e) {
+    packNote(e.message);
+    applySettings(await api('state'));
+  }
+  MT.forget();
+}
+
+async function packMessage(m) {
+  if (m.state === 'checking') {
+    panel('settings', 'offline');
+    return packNote('Checking the file…');
+  }
+  const running = m.state === 'downloading' || m.state === 'installing';
+  packNow = running ? m : null;
+  if (running && m.state === 'installing') packNote('');
+  if (!running) {
+    MT.forget(); // the engine may hold files of the old pack
+    applySettings(await api('state'));
+    const name = m.code === 'base' ? 'Arabic, English and French' : NAMES[m.code];
+    packNote(m.state === 'done' ? `${name}: ready to use without internet.` : m.state === 'cancelled' ? 'Stopped. Download continues where it stopped.' : m.error);
+    if (m.state === 'done' && current && !doc) translate();
+  } else showPacks();
+}
+
 async function change(values) {
   try {
     applySettings(await api('settings', values));
@@ -545,12 +613,14 @@ async function change(values) {
     $('s-key-state').textContent = e.message;
   }
 }
-function panel(which) {
+function panel(which, section) {
   $('panel').hidden = !which;
   $('welcome').hidden = which !== 'welcome';
   $('settings').hidden = which !== 'settings';
   if (which !== 'settings') $('text').focus();
   fit();
+  if (section) $(section).scrollIntoView();
+  else $('panel').scrollTop = 0;
 }
 
 // ---- Wiring ----------------------------------------------------------------
@@ -575,6 +645,7 @@ window.receive = m => {
       break;
     case 'settings': panel('settings'); break;
     case 'drag': $('drop').hidden = !m.on; break;
+    case 'pack': packMessage(m); break;
     case 'doc-loading':
       docJob++;
       doc = null;
@@ -596,8 +667,7 @@ window.receive = m => {
 
 $('from').append(new Option('Detect language', 'auto'));
 for (const select of [$('from'), $('to'), ...document.querySelectorAll('.languages')]) {
-  const group = (label, codes) => el('optgroup', { label }, ...codes.map(l => new Option(NAMES[l], l)));
-  select.append(group('Also offline', OFFLINE), group('Online only', Object.keys(NAMES).filter(l => !OFFLINE.includes(l))));
+  select.append(...Object.keys(NAMES).map(l => new Option(NAMES[l], l)));
 }
 // The two languages must differ; choosing one that is taken swaps them.
 for (const p of ['s', 'w']) {
@@ -655,8 +725,13 @@ $('doc-open').onclick = () => api('doc-open');
 $('doc-show').onclick = () => api('doc-show');
 $('doc-online').onchange = () => doc && translateDoc();
 $('w-done').onclick = async () => {
+  const wantsOffline = $('w-offline').checked && !$('w-offline-row').hidden;
   await change({ welcomed: true, first: $('w-first').value, second: $('w-second').value, online: $('w-online').checked, autostart: $('w-auto').checked });
   panel(null);
+  if (wantsOffline) {
+    panel('settings', 'offline');
+    downloadPack('base');
+  }
 };
 $('s-online').onchange = e => change({ online: e.target.checked });
 $('s-auto').onchange = e => change({ autostart: e.target.checked });
@@ -670,6 +745,7 @@ $('s-deepl').onsubmit = e => {
   change({ deepl_key: $('s-key').value });
   $('s-key').value = '';
 };
+$('pack-file').onclick = () => api('pick').catch(e => packNote(e.message));
 $('s-project').onclick = () => api('open', { url: PROJECT });
 $('s-done').onclick = () => { panel(null); if (doc) return; translate(); };
 document.onkeydown = e => {

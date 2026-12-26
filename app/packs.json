@@ -1,0 +1,98 @@
+[
+ {
+  "code": "base",
+  "file": "v1.0.0/Lingoverto-1.0.0-offline-pack.zip",
+  "size": 220982805,
+  "sha256": "cd9b63b464db3cc44438e9109a47742db9437aad70d4ff4fb9a3d2d2d64359ee"
+ },
+ {
+  "code": "zh",
+  "file": "offline-1/offline-chinese.zip",
+  "size": 115557449,
+  "sha256": "1ca1815a2d65da22e0ae4c670cbeeb18453fd5366793d87485c1a6355cde2c00"
+ },
+ {
+  "code": "es",
+  "file": "offline-1/offline-spanish.zip",
+  "size": 95084420,
+  "sha256": "ca6062bc8ae4bf61cd4447fd4909818b91fbed1426fff9e5b01c2e295d9b2ac4"
+ },
+ {
+  "code": "de",
+  "file": "offline-1/offline-german.zip",
+  "size": 99471981,
+  "sha256": "3807cc28e24552ec6892bae1476dc1ec3b49dbcdd1a7da7c7309014c1eb74b23"
+ },
+ {
+  "code": "pt",
+  "file": "offline-1/offline-portuguese.zip",
+  "size": 80025610,
+  "sha256": "2fe6a678c156d6526f76f1f8977aa5b603b7549a47c10e672a94dceaa36628e8"
+ },
+ {
+  "code": "ru",
+  "file": "offline-1/offline-russian.zip",
+  "size": 98580127,
+  "sha256": "547cc977cff342299466a5c69c7e8bbf8910379b71b619cb132535dd6cfa8890"
+ },
+ {
+  "code": "ja",
+  "file": "offline-1/offline-japanese.zip",
+  "size": 108676622,
+  "sha256": "0ba0d75cef5cce280607db1239381885446e0a71b43d94695b5e6380ce38b3fc"
+ },
+ {
+  "code": "ko",
+  "file": "offline-1/offline-korean.zip",
+  "size": 91469764,
+  "sha256": "ac15860534e40da00c216647c6643a42e8cd838b6a44464980bb3ad550d07736"
+ },
+ {
+  "code": "it",
+  "file": "offline-1/offline-italian.zip",
+  "size": 89470440,
+  "sha256": "804ffd330ae96d183816e58f5f97456c92c9510e4a15ced24149ca65fdbc0e3c"
+ },
+ {
+  "code": "tr",
+  "file": "offline-1/offline-turkish.zip",
+  "size": 59119814,
+  "sha256": "305fccc481893145c471ee18c7b346f71359f236de05a10086bfe51d46b3634c"
+ },
+ {
+  "code": "hi",
+  "file": "offline-1/offline-hindi.zip",
+  "size": 41704672,
+  "sha256": "61797a304d800cc1cb138656a9dee16d1b829f5ab67b0226c1a87cf926ca2f23"
+ },
+ {
+  "code": "ur",
+  "file": "offline-1/offline-urdu.zip",
+  "size": 53433994,
+  "sha256": "38d47e8a303fbf00ddc7208029e33f9317cec742d60ce2178451c87020ffdd7f"
+ },
+ {
+  "code": "fa",
+  "file": "offline-1/offline-persian.zip",
+  "size": 37726533,
+  "sha256": "35e4b822560f1e3008c6409fae44fc9ae9c19f9b5cfb3ac3ea244a7db945d71b"
+ },
+ {
+  "code": "id",
+  "file": "offline-1/offline-indonesian.zip",
+  "size": 39390023,
+  "sha256": "8fd2ffec2b57b72e6138273860449d40b9936a0280a83d21e46e16c123f6f253"
+ },
+ {
+  "code": "nl",
+  "file": "offline-1/offline-dutch.zip",
+  "size": 78256770,
+  "sha256": "c8066038ce21222a0bdb46c1929bf4f0dbe7181bae944f7e19bd1a7dc9960850"
+ },
+ {
+  "code": "pl",
+  "file": "offline-1/offline-polish.zip",
+  "size": 95021894,
+  "sha256": "50a2af074b9eeaa3b091d63f33ffd6692fc98a97fb1cb06996ce62e765d1fab2"
+ }
+]

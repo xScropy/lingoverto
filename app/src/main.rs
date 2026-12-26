@@ -8,6 +8,7 @@ mod docs;
 mod hotkey;
 mod lang;
 mod online;
+mod packs;
 mod pdf;
 mod settings;
 mod speech;
@@ -79,15 +80,8 @@ fn main() {
     let Some(data) = data_dir() else {
         fatal("The program folder could not be found.")
     };
-    // Without the offline files the program still works online and explains how to add them.
-    let file = data.join("dict.db");
-    let dict = file.exists().then(|| {
-        dict::Dict::open(&file)
-            .unwrap_or_else(|e| fatal(&format!("dict.db is damaged: {e}\n\nReplace it with the one from the offline pack, or delete it.")))
-    });
-
     let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
-    let app = Arc::new(api::App::new(data, dict, event_loop.create_proxy()));
+    let app = Arc::new(api::App::new(data, event_loop.create_proxy()));
 
     let proxy = event_loop.create_proxy();
     hotkey::start(move |e| {

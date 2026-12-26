@@ -36,7 +36,7 @@ pub struct WordTranslation {
 }
 
 pub struct Online {
-    agent: ureq::Agent,
+    pub agent: ureq::Agent,
     cache: Mutex<HashMap<String, Translation>>,
     words: Mutex<HashMap<String, WordTranslation>>,
     /// Wiktionary pages: one word needs the same page for several things.
